@@ -1,0 +1,3 @@
+self.addEventListener('push',event=>{let data={};try{data=event.data?.json()||{}}catch{}event.waitUntil(self.registration.showNotification(data.title||'Minha Mesa',{body:data.body||'Pausa para água.',tag:data.tag||'mesa-water',icon:'./icon.svg',badge:'./icon.svg',data:{url:self.registration.scope}}))});
+self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil((async()=>{let tabs=await clients.matchAll({type:'window',includeUncontrolled:true});let tab=tabs.find(c=>c.url.startsWith(self.registration.scope));if(tab)return tab.focus();return clients.openWindow(self.registration.scope)})())});
+self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
