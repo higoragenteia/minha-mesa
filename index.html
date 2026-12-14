@@ -119,13 +119,52 @@ function toggleDay(s){chosen=chosen.includes(s)?chosen.filter(d=>d!==s):[...chos
 function shop(){let [a,b]=range(day,1),list=new Map;for(let x of between(a,b).flatMap(m=>m.items))list.set(x.i,(list.get(x.i)||0)+x.g)
 return '<article><h2>'+br(a)+' a '+br(b)+'</h2><p>Pesos planejados na forma de consumo. Ajuste o rendimento antes de comprar ingredientes crus.</p>'+([...list].map(([i,g])=>line(esc(db[i][0]),num(g)+' g')).join('<hr>')||'Planeje sua primeira refeição.')+'</article>'+btn('Imprimir lista','print()')}
 async function waterRegistration(){if(!('serviceWorker' in navigator)||!('PushManager' in window))throw Error('Instale na Tela de Início e abra pelo ícone. Use iOS 16.4 ou mais recente, ou navegador compatível no Android.');await navigator.serviceWorker.register('./sw.js',{scope:'./'});return navigator.serviceWorker.ready}
-async function enableWater(){if(!online)return alert('Entre na sua conta para ativar notificações com o app fechado.');if(!('Notification' in window))return alert('Adicione o app à Tela de Início e abra pelo ícone.');try{let permission=await Notification.requestPermission();if(permission!=='granted')throw Error('Notificações não permitidas. Verifique as configurações do navegador.');
+function waterClock(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
+function waterConfig(){
+ const mins=id=>{let [h,m]=$(id).value.split(':').map(Number);return h*60+m}
+ let water_start=mins('wStart'),water_end=mins('wEnd'),water_gap=Number($('wAmount').value)*Number($('wUnit').value)
+ if(!Number.isInteger(water_start)||!Number.isInteger(water_end)||water_start%5||water_end%5||water_end<=water_start)throw Error('Escolha horários de 5 em 5 minutos, com o fim após o início.')
+ if(!Number.isInteger(water_gap)||water_gap%5||water_gap<5||water_gap>720)throw Error('Escolha de 5 minutos a 12 horas, em múltiplos de 5 minutos.')
+ return {water_start,water_end,water_gap,tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Fortaleza'}
+}
+async function waterSettings(panel){
+ if(!panel.open||panel.dataset.ready)return
+ let box=panel.querySelector('fieldset'),msg=panel.querySelector('p')
+ box.disabled=true
+ try{
+ let sub=await (await navigator.serviceWorker?.getRegistration('./'))?.pushManager?.getSubscription()
+ let row
+ if(sub)[row]=await api('/rest/v1/mesa_push?select=water_start,water_end,water_gap,enabled&endpoint=eq.'+encodeURIComponent(sub.endpoint))
+ if(!panel.isConnected)return
+ if(row){
+ $('wStart').value=waterClock(row.water_start);$('wEnd').value=waterClock(row.water_end)
+ let unit=row.water_gap%60?1:60
+ $('wUnit').value=unit;$('wAmount').value=row.water_gap/unit
+ }
+ panel.dataset.ready='1'
+ $('wSave').textContent=row?.enabled?'Salvar alterações':'Ativar notificações'
+ msg.textContent=row?.enabled?'Lembrete ativo neste aparelho.':'Defina o intervalo e ative as notificações.'
+ box.disabled=false
+ }catch(e){msg.textContent='Erro ao consultar o lembrete. Feche e abra esta seção para tentar novamente.'}
+}
+function waterPanel(){
+ return `<details ontoggle="waterSettings(this)"><summary>Lembrete de água</summary>
+ <p role=status>Consultando lembrete…</p><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">
+ <b>Notificar a cada</b>
+ <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:8px"><input id=wAmount aria-label="Intervalo" type=number min=0 step=any value=1 inputmode=decimal><select id=wUnit aria-label="Unidade do intervalo"><option value=1>Minutos</option><option value=60 selected>Horas</option></select></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label>Início<input id=wStart type=time step=300 value="08:00"></label><label>Fim<input id=wEnd type=time step=300 value="20:00"></label></div>
+ <small>De 5 minutos a 12 horas, em passos de 5 minutos. O primeiro aviso sai no horário inicial, no fuso deste aparelho.</small>
+ <button class=go id=wSave onclick="enableWater()">Ativar notificações</button></fieldset>
+ <section>${btn('Testar notificação','testWater()')}${btn('Desativar neste aparelho','stopWater()')}</section>
+ <p>No iPhone, adicione à Tela de Início e abra pelo ícone. A entrega depende da conexão e das permissões.</p></details>`
+}
+async function enableWater(){if(!online)return alert('Entre na sua conta para ativar notificações com o app fechado.');if(!('Notification' in window))return alert('Adicione o app à Tela de Início e abra pelo ícone.');try{let config=waterConfig();let permission=await Notification.requestPermission();if(permission!=='granted')throw Error('Notificações não permitidas. Verifique as configurações do navegador.');
 let reg=await waterRegistration(),sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob('BCJOLQs0kAVCnYVDdQiSUjCPnzpbb1MZsOJhZSkVJ0CcS5pEwrW7KtKh4Fc417z8GSWfBJukVCm21KyP6XsGhc0'.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))});
-const filter='mesa_push?endpoint=eq.'+encodeURIComponent(sub.endpoint);let rows=await api('/rest/v1/'+filter+'&select=id');await api('/rest/v1/'+(rows.length?filter:'mesa_push'),{sub:sub.toJSON(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Fortaleza',enabled:true},rows.length?'PATCH':'POST');render();alert('Lembrete ativado neste aparelho, uma vez por hora das 8h às 20h. Use Testar notificação para conferir a entrega.');}catch(e){alert('Não foi possível ativar. '+e.message)}}
+const filter='mesa_push?endpoint=eq.'+encodeURIComponent(sub.endpoint);let rows=await api('/rest/v1/'+filter+'&select=id');await api('/rest/v1/'+(rows.length?filter:'mesa_push'),{sub:sub.toJSON(),...config,enabled:true},rows.length?'PATCH':'POST');render();let panel=$('wSave').closest('details');panel.open=true;alert('Lembrete salvo neste aparelho. Intervalo de '+config.water_gap+' minutos, das '+waterClock(config.water_start)+' às '+waterClock(config.water_end)+'.');}catch(e){alert('Não foi possível ativar. '+e.message)}}
 async function stopWater(notice=true){try{if('serviceWorker' in navigator){let reg=await navigator.serviceWorker.getRegistration('./'),sub=await reg?.pushManager.getSubscription();if(sub){if(token)await api('/rest/v1/mesa_push?endpoint=eq.'+encodeURIComponent(sub.endpoint),{enabled:false},'PATCH');await sub.unsubscribe()}}if(notice){render();alert('Lembrete desativado neste aparelho.')}}catch(e){if(notice)alert('Não foi possível desativar. '+e.message)}}
 async function testWater(){try{let reg=await waterRegistration(),sub=await reg.pushManager.getSubscription();if(!sub)throw Error('Ative as notificações primeiro.');let [row]=await api('/rest/v1/mesa_push?select=id&endpoint=eq.'+encodeURIComponent(sub.endpoint)+'&enabled=eq.true');if(!row)throw Error('Ative o lembrete com sua conta neste aparelho.');await api('/functions/v1/mesa-water',{id:row.id});alert('Teste enviado ao serviço de notificações do aparelho.')}catch(e){alert(e.message)}}
 
-function water(){let n=D.w[day]||0;return '<article>'+line('Água',n+' ml')+(day<=today()?btn('+ 250 ml','waterChange(250)')+btn('− 250 ml','waterChange(-250)'):'')+'<details><summary>Lembrete de água</summary><p>Uma notificação por hora, das 8h às 20h, no horário deste aparelho. Pode chegar com o app fechado. No iPhone, adicione à Tela de Início e abra pelo ícone. A entrega depende da conexão e das permissões do celular.</p>'+btn('Ativar notificações','enableWater()')+btn('Testar notificação','testWater()')+btn('Desativar neste aparelho','stopWater()')+'</details></article>'}
+function water(){let n=D.w[day]||0;return '<article>'+line('Água',n+' ml')+(day<=today()?btn('+ 250 ml','waterChange(250)')+btn('− 250 ml','waterChange(-250)'):'')+''+waterPanel()+'</article>'}
 function waterChange(n){change(()=>D.w[day]=Math.max(0,(D.w[day]||0)+n))}
 function remind(){if(timer){clearInterval(timer);timer=null}else timer=setInterval(()=>alert('Pausa para água'),3600000);render()}
 async function access(member_id,grant_access){try{admin=await api('/rest/v1/rpc/mesa_requests',member_id?{member_id,grant_access}:{});render()}catch{alert('Não foi possível atualizar o acesso.')}}
