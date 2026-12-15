@@ -2,9 +2,7 @@
 let mesaPrompt=null,mesaInstalled=false
 window.addEventListener('beforeinstallprompt',e=>{
  e.preventDefault();mesaPrompt=e
- document.querySelectorAll('.mesaInstall small').forEach(n=>n.textContent='Instalação disponível. Toque para confirmar.')
- const b=document.getElementById('nativeInstall')
- if(b)b.hidden=false
+ document.querySelectorAll('.mesaInstall').forEach(n=>n.style.display='')
 })
 </script><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-title" content="Minha Mesa"><meta name="mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" sizes="180x180" href="./mesa-180.png"><link rel="icon" type="image/png" sizes="16x16" href="./mesa-16.png"><link rel="icon" type="image/png" sizes="32x32" href="./mesa-32.png"><title>Minha Mesa</title><link rel="manifest" href="./manifest.webmanifest"><meta name="theme-color" content="#7524ad"><meta name="apple-mobile-web-app-capable" content="yes">
 <style>
@@ -59,7 +57,7 @@ function standaloneMesa(){
  return mesaInstalled||navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches
 }
 function installControl(){
- return standaloneMesa()?'':'<div class="mesaInstall"><button type="button" onclick="installMesa()"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Instalar aplicativo</button><small>Abra o Minha Mesa pela tela inicial.</small></div>'
+ return standaloneMesa()?'':'<div class="mesaInstall" style="'+(mesaPrompt?'':'display:none')+'"><button type="button" onclick="installMesa()"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Instalar aplicativo</button><small>Confirme a instalação no navegador.</small></div>'
 }
 function finishInstall(){
  mesaInstalled=true;mesaPrompt=null
@@ -70,17 +68,15 @@ window.addEventListener('appinstalled',finishInstall)
 if(online&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{})
 async function installMesa(){
  if(standaloneMesa())return finishInstall()
- if(mesaPrompt){
-  if($('nativeInstall'))$('pop').close()
-  let promptEvent=mesaPrompt;mesaPrompt=null
-  try{await promptEvent.prompt();let choice=await promptEvent.userChoice
-   if(choice.outcome==='accepted')finishInstall()
-   return
-  }catch{}
- }
- const apple=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
- const instructions=apple?'<li>Abra esta página no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (quadrado com seta para cima).</li><li>Escolha <b>Adicionar à Tela de Início</b>. Se aparecer, mantenha <b>Abrir como App</b> ativado.</li><li>Toque em <b>Adicionar</b>.</li>':/Android/i.test(navigator.userAgent)?'<li>Abra esta página no <b>Chrome</b>.</li><li>Toque no menu <b>⋮</b> e em <b>Adicionar à tela inicial</b>.</li><li>Escolha <b>Instalar</b> se disponível e confirme. Se aparecer apenas “Criar atalho”, essa opção abre o navegador.</li>':'<li>Abra o Minha Mesa no Chrome ou Edge.</li><li>Procure o ícone de instalação na barra de endereço ou a opção de instalar o site como aplicativo no menu do navegador.</li>'
- show('<h2>Instalar o Minha Mesa</h2><button id="nativeInstall" hidden onclick="installMesa()">Instalar agora</button><p>O navegador ainda não liberou a instalação direta neste aparelho.</p><ol> style="line-height:1.7;padding-left:22px">'+instructions+'</ol><p>Se já instalou, procure o ícone Minha Mesa no aparelho.</p>')
+ const event=mesaPrompt
+ if(!event)return
+ mesaPrompt=null
+ document.querySelectorAll('.mesaInstall').forEach(n=>n.style.display='none')
+ try{
+  await event.prompt()
+  const choice=await event.userChoice
+  if(choice.outcome==='accepted')finishInstall()
+ }catch{alert('A instalação não pôde ser iniciada neste navegador.')}
 }
 function login(){
 $('rename').disabled=true;$('tableTitle').textContent='Minha Mesa'
