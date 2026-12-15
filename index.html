@@ -414,8 +414,8 @@ async function readDiet(input){
  let task,worker,lines=[],scans=[]
  try{
  if(file.size>25*1024*1024)throw Error('Use um arquivo de até 25 MB.')
- const pdf=await import('./pdf.min.mjs')
- pdf.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.mjs',location.href).href
+ const pdf=await import('./pdf.min.mjs?v=20261215')
+ pdf.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.mjs?v=20261215',location.href).href
  task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false})
  const doc=await task.promise
  if(doc.numPages>60)throw Error('Divida o PDF em arquivos de até 60 páginas.')
