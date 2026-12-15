@@ -242,24 +242,41 @@ function chooseFood(i){
  $('foodquery').value=''
  browseFoods()
 }
+function pinStar(type,i,on){
+ return '<button type="button" style="float:right;font-size:21px;min-width:44px;min-height:44px" aria-label="'+(on?'Desafixar':'Favoritar e fixar')+'" aria-pressed="'+!!on+'" onclick="togglePin('+type+','+i+')">'+(on?'★':'☆')+'</button>'
+}
+async function togglePin(type,i){
+ const opened=[...document.querySelectorAll('.book details[id][open]')].map(d=>d.id)
+ await change(()=>{const r=type?D.recipes[i]:D.mealPlan.sections[i];r.pinned=!r.pinned})
+ opened.forEach(id=>{if($(id))$(id).open=true})
+}
+function goPin(type,i){
+ if(type){day=D.recipes[i].date;render()}
+ const el=$((type?'saved-':'plan-')+i)
+ if(el){if(!type)el.open=true;el.scrollIntoView({block:'center'})}
+}
+function favorites(){
+ const links=[D.mealPlan?.sections||[],D.recipes||[]].map((group,t)=>group.map((r,i)=>r.pinned?btn('★ '+esc(t?r.name+' · '+br(r.date):r.title),'goPin('+t+','+i+')'):'').join('')).join('')
+ return links?'<article><h2>Favoritos</h2><div style="display:flex;gap:8px;flex-wrap:wrap">'+links+'</div></article>':''
+}
 function planBook(){
  const p=D.mealPlan
  if(!p?.sections?.length)return ''
  const row=([s,img])=>img?'<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eedff8">'+foodImage(img)+'<strong>'+esc(s)+'</strong></div>':'<div style="margin:8px 0;line-height:1.5">'+esc(s)+'</div>'
- return '<h1>'+esc(p.info[3])+'</h1><small>'+p.info.slice(0,3).reverse().map(esc).join(' · ')+'</small>'+p.sections.map(({title,rows})=>{
+ return '<h1>'+esc(p.info[3])+'</h1><small>'+p.info.slice(0,3).reverse().map(esc).join(' · ')+'</small>'+p.sections.map(({title,rows,pinned},i)=>{
  let html='',sub=false
  for(let r of rows){
  if(sub&&r[0]==='OU'){html+='</details>';sub=false}
  if(!sub&&/opções de substituição/i.test(r[0])){html+='<details style="margin-top:12px;background:#f5edff;border-radius:14px;padding:12px"><summary>Opções de substituição</summary>';sub=true}
  html+=row(r)
  }
- return '<article><details '+(title.startsWith('12:00')?'open':'')+'><summary style="font-weight:750;color:#651390;cursor:pointer">'+esc(title)+'</summary>'+html+(sub?'</details>':'')+'</details></article>'
+ return '<article style="display:flow-root">'+pinStar(0,i,pinned)+'<details id="plan-'+i+'"><summary style="min-height:44px;padding:10px 48px 8px 0;font-weight:750;color:#651390;cursor:pointer">'+esc(title)+'</summary>'+html+(sub?'</details>':'')+'</details></article>'
  }).join('')
 }
 function recipes(){
  let list=(D.recipes||[]).map((r,i)=>({...r,i})).filter(r=>r.date===day).sort((a,b)=>a.time.localeCompare(b.time))
- return '<div class=book>'+planBook()+'<h1>Registro de receitas</h1><section class=dates>'+btn('‹','day=shift(day,-1);render()')+dateField(day,'day=this.value;render()')+btn('›','day=shift(day,1);render()')+'</section><div id=notice role=status></div>'+
- (list.map(r=>'<article><section><time>'+esc(r.time)+'</time><strong>'+esc(r.name)+'</strong>'+btn('✎ Editar','editRecipe('+r.i+')')+'</section>'+
+ return '<div class=book>'+favorites()+planBook()+'<h1>Registro de receitas</h1><section class=dates>'+btn('‹','day=shift(day,-1);render()')+dateField(day,'day=this.value;render()')+btn('›','day=shift(day,1);render()')+'</section><div id=notice role=status></div>'+
+ (list.map(r=>'<article id="saved-'+r.i+'">'+pinStar(1,r.i,r.pinned)+'<section><time>'+esc(r.time)+'</time><strong>'+esc(r.name)+'</strong>'+btn('✎ Editar','editRecipe('+r.i+')')+'</section>'+
  r.foods.map(f=>'<div class=dish>'+foodImage(f.name)+'<span>'+esc(f.name)+'</span><b>'+esc(f.qty)+' '+esc(f.unit)+'</b></div>').join('')+
  (r.note?'<hr><b>Observações</b><div style="white-space:pre-wrap">'+esc(r.note)+'</div>':'')+'</article>').join('')||'<article><h2>Planeje seu dia</h2>Adicione a primeira refeição e anote o que vai comer em cada horário.</article>')+
  btn('＋ Adicionar refeição','editRecipe()','go')+'</div>'
@@ -276,7 +293,7 @@ function deleteRecipe(i){
  if(confirm('Excluir esta refeição do cronograma?'))change(()=>D.recipes.splice(i,1))
 }
 async function saveRecipe(i){
- let r={date:day,name:$('rname').value.trim(),time:$('rtime').value,note:$('rnote').value.trim(),foods:Array.from(document.querySelectorAll('#savedRows > .foodrow, #foods > .foodrow'),({children:[n,q,u]})=>({name:n.value.trim(),qty:q.value.trim(),unit:u.value})).filter(f=>f.name||f.qty)}
+ let r={pinned:i>=0&&!!D.recipes[i].pinned,date:day,name:$('rname').value.trim(),time:$('rtime').value,note:$('rnote').value.trim(),foods:Array.from(document.querySelectorAll('#savedRows > .foodrow, #foods > .foodrow'),({children:[n,q,u]})=>({name:n.value.trim(),qty:q.value.trim(),unit:u.value})).filter(f=>f.name||f.qty)}
  if(r.foods.some(f=>!f.name||!f.qty))$('confirmedFoods').open=true
  if(!r.name||!r.foods.length||r.foods.some(f=>!f.name||!f.qty))return alert('Preencha a refeição e pelo menos um alimento com quantidade.')
  if(busy)return
