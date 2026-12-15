@@ -233,13 +233,29 @@ function noteButton(type,i){
  return btn('✎ Editar observação','openMemo('+type+','+i+')')
 }
 function openMemo(type,i){
- const r=type?D.recipes[i]:D.mealPlan.sections[i],main=!type&&/^observa/i.test(r.title)
- const old=main?r.rows.map(x=>x[0]).join('\n'):r.note||''
- show('<h2>Editar observação</h2><textarea id="memoText" aria-label="Observação" style="width:100%;line-height:1.5" rows="10"></textarea><button class="go" id="saveMemo">Salvar alterações</button>')
+ const r=type?D.recipes[i]:D.mealPlan.sections[i]
+ const old=type?r.note||'':[...r.rows.map(x=>x[0]),...(r.note?[r.note]:[])].join('\n')
+ show('<h2>'+esc(type?'Editar observação':r.title)+'</h2><label>'+(type?'Observação':'Descrição, substituições e observações')+'<textarea id="memoText" style="width:100%;height:48dvh;font:inherit;line-height:1.5"></textarea></label><button class="go" id="saveMemo">Salvar alterações</button> '+btn('Cancelar',"$('pop').close()"))
  $('memoText').value=old
  $('saveMemo').onclick=async()=>{
- const value=$('memoText').value.trim()
- await change(()=>{if(main)r.rows=value?value.split('\n').map(x=>[x,'']):[];else r.note=value})
+ const value=$('memoText').value
+ if(!type&&old.trim()&&!value.trim()&&!confirm('Limpar o texto desta seção?'))return
+ await change(()=>{
+ const item=type?D.recipes[i]:D.mealPlan.sections[i]
+ if(type)item.note=value
+ else if(value!==old){
+ let sub=/^observa/i.test(item.title)
+ item.rows=value.split('\n').filter(x=>x.trim()).map(x=>{
+ if(/substitui/i.test(x))sub=true
+ if(/^ou$/i.test(x.trim()))sub=false
+ const same=item.rows.find(row=>row[0]===x)
+ if(same)return same
+ const key=norm(x).replace(/^[\d., ]+\s*(?:kg|g|ml|unid|fatias?)?\s*(?:de )?/,'')
+ return [x,!sub&&(pictureId(x)>=0||foodGroups.some(([re])=>re.test(key)))?key:'']
+ })
+ delete item.note
+ }
+ })
  if(!type&&$('plan-'+i))$('plan-'+i).open=true
  }
 }
@@ -302,16 +318,62 @@ function planBook(){
  if(!sub&&/substitui/i.test(r[0])){html+='<details style="margin-top:12px;background:#f5edff;border-radius:14px;padding:12px"><summary>Opções de substituição</summary>';sub=true}
  html+=row(r)
  }
- return '<article style="display:flow-root">'+pinStar(0,i,pinned)+'<details id="plan-'+i+'"><summary style="min-height:44px;padding:10px 48px 8px 0;font-weight:750;color:#651390;cursor:pointer">'+esc(title)+'</summary>'+html+(sub?'</details>':'')+'<div style="white-space:pre-wrap;margin-top:8px">'+esc(p.sections[i].note||'')+'</div>'+noteButton(0,i)+'</details></article>'
+ const group=dietGroups(p).find(g=>g.indices[0]===i)
+ return (group?'<h2 style="overflow-wrap:anywhere">'+esc(group.name)+'</h2><small>'+group.info.slice(0,3).filter(Boolean).reverse().map(esc).join(' · ')+'</small>':'')+'<article style="display:flow-root">'+pinStar(0,i,pinned)+'<details id="plan-'+i+'"><summary style="min-height:44px;padding:10px 48px 8px 0;font-weight:750;color:#651390;cursor:pointer">'+esc(title)+'</summary>'+html+(sub?'</details>':'')+'<div style="white-space:pre-wrap;margin-top:8px">'+esc(p.sections[i].note||'')+'</div>'+noteButton(0,i)+' '+btn('Excluir seção','removeSection('+i+')')+'</details></article>'
  }).join('')
 }
 
 function planTools(){
- return '<input hidden style="display:none" type=file accept="application/pdf,.pdf" id=dietFile onchange="readDiet(this)">'+(D.mealPlan?'<details style="background:white;border-radius:16px;padding:14px;margin:12px 0"><summary style="cursor:pointer;color:#651390;font-weight:700">Gerenciar plano</summary><div style="display:grid;gap:10px;padding-top:12px"><button onclick="chooseDiet(false)">Adicionar PDF ao plano</button><button onclick="chooseDiet(true)">Substituir plano</button><button style="color:#98253b;background:#fff1f3" onclick="removeDiet()">Excluir plano</button></div></details>':'<button class=go onclick="chooseDiet(false)">Importar dieta em PDF</button>')
+ return '<input hidden style="display:none" type=file accept="application/pdf,.pdf" id=dietFile onchange="readDiet(this)">'+(D.mealPlan?'<details style="background:white;border-radius:16px;padding:14px;margin:12px 0"><summary style="cursor:pointer;color:#651390;font-weight:700">Gerenciar plano</summary><div style="display:grid;gap:10px;padding-top:12px"><button onclick="chooseDiet(false)">Adicionar outro PDF</button><button onclick="chooseDiet(true)">Substituir plano</button><button style="color:#98253b;background:#fff1f3" onclick="removeDiet()">Excluir plano</button></div></details>':'<button class=go onclick="chooseDiet(false)">Importar dieta em PDF</button>')
 }
-function chooseDiet(replace){let el=$('dietFile');el.replacePlan=replace;el.click()}
-function removeDiet(){
- if(confirm('Excluir todo o plano importado e seus favoritos? O diário e as receitas manuais serão mantidos.'))change(()=>{delete D.mealPlan})
+function dietGroups(p=D.mealPlan){
+ if(!p)return []
+ const map=new Map()
+ p.sections.forEach((s,i)=>{
+ const id=s.pdfId||'original'
+ if(!map.has(id))map.set(id,{id,name:s.pdfName||'Plano inicial',info:s.pdfInfo||p.info,indices:[]})
+ map.get(id).indices.push(i)
+ })
+ return [...map.values()]
+}
+function chooseDiet(replace){
+ if(replace)return selectDiet(true)
+ const f=$('dietFile');f.replacePlan=false;f.targetId=null;f.click()
+}
+function removeDiet(){selectDiet(false)}
+function selectDiet(replace){
+ const groups=dietGroups()
+ show('<h2>'+(replace?'Substituir':'Excluir')+' plano</h2><p>Escolha o plano. O diário e as receitas manuais serão mantidos.</p>'+groups.map((g,j)=>'<article style="overflow-wrap:anywhere"><b>'+esc(g.name)+'</b><p>'+g.indices.length+' seções</p><details><summary>Ver refeições</summary>'+g.indices.map(i=>'<p>'+esc(D.mealPlan.sections[i].title)+'</p>').join('')+'</details><button style="margin-top:10px;'+(replace?'':'color:#98253b;background:#fff1f3')+'" onclick="actDiet('+j+','+replace+')">'+(replace?'Escolher novo PDF':'Excluir este plano')+'</button></article>').join(''))
+}
+function actDiet(j,replace){
+ const g=dietGroups()[j]
+ if(!g)return
+ if(replace){
+ $('pop').close()
+ const f=$('dietFile');f.replacePlan=true;f.targetId=g.id;f.click()
+ }else if(confirm('Excluir apenas “'+g.name+'” ('+g.indices.length+' seções) e seus favoritos?'))change(()=>applyDiet(g.id,null))
+}
+function removeSection(i){
+ const s=D.mealPlan.sections[i]
+ if(confirm('Excluir somente a seção “'+s.title+'”?'))change(()=>{
+ const g=dietGroups().find(g=>g.indices.includes(i));if(g.indices[0]===i&&g.indices.length>1)D.mealPlan.sections[g.indices[1]].pdfInfo=g.info
+ D.mealPlan.sections.splice(i,1)
+ refreshDiet()
+ })
+}
+function refreshDiet(){
+ if(!D.mealPlan.sections.length)delete D.mealPlan
+ else D.mealPlan.info=dietGroups()[0].info
+}
+function applyDiet(id,plan){
+ if(!D.mealPlan){if(plan)D.mealPlan=plan;return}
+ let list=D.mealPlan.sections
+ if(id){
+ const g=dietGroups().find(g=>g.id===id)
+ if(!g)throw Error('Plano não encontrado.')
+ list.splice(g.indices[0],g.indices.length,...(plan?.sections||[]))
+ }else list.push(...plan.sections)
+ refreshDiet()
 }
 function parseDiet(lines){
  let sections=[],head=[],current,sub=false
@@ -334,7 +396,7 @@ function parseDiet(lines){
 }
 function dietKey(section){return norm([section.title,...section.rows.map(r=>r[0])].join('')).replace(/\s/g,'')}
 async function readDiet(input){
- const file=input.files[0],replace=input.replacePlan,owner=D
+ const file=input.files[0],replace=input.replacePlan,target=input.targetId,owner=D
  if(!file)return
  input.value=''
  show('<h2>Importar dieta</h2><p id=pdfProgress role=status>Lendo PDF neste aparelho…</p>')
@@ -382,16 +444,23 @@ async function readDiet(input){
  let plan=parseDiet(lines.map(s=>s.trim()).filter(Boolean))
  let existing=D.mealPlan,append=existing&&!replace
  let seen=new Set((existing?.sections||[]).map(dietKey))
- if(append)plan.sections=plan.sections.filter(s=>!seen.has(dietKey(s)))
+ const groups=dietGroups()
+ const dest=groups.find(g=>g.id===target)
+ if(replace&&!dest)throw Error('Plano não encontrado')
+ if(append&&groups.some(g=>g.indices.length===plan.sections.length&&g.indices.every((k,i)=>dietKey(existing.sections[k])===dietKey(plan.sections[i]))))plan.sections=[]
+ let label=file.name.replace(/\.pdf$/i,'')||'Plano alimentar',name=label,num=2
+ while(groups.some(g=>g.id!==target&&g.name===name))name=label+' ('+(num++)+')'
+ const pdfId=crypto.randomUUID()
  if(!plan.sections.length)throw Error('Todas as seções já estão no plano. Nada foi alterado.')
- show('<h2>Revisar importação</h2><p>Confira horários, medidas e substituições. Toque no texto para corrigir.</p>'+(scans.length?'<p>Confira a leitura por imagem nas páginas '+scans.join(', ')+'.</p>':'')+'<small>'+esc(plan.info[0])+'</small>'+plan.sections.map(s=>'<article style="padding:12px"><input aria-label="Título da seção" class=dietTitle style="font-weight:bold" value="'+esc(s.title)+'"><textarea aria-label="Conteúdo da seção" class=dietBody style="width:100%;line-height:1.5;margin-top:6px" rows="'+Math.min(10,s.rows.length+2)+'">'+esc(s.rows.map(r=>r[0]).join('\n'))+'</textarea></article>').join('')+'<button id=pdfSave class=go>'+(append?'Adicionar ao plano atual':existing?'Substituir plano':'Confirmar importação')+'</button>')
+ show('<h2>Revisar importação</h2><p>Confira horários, medidas e substituições. Toque no texto para corrigir.</p>'+(scans.length?'<p>Confira a leitura por imagem nas páginas '+scans.join(', ')+'.</p>':'')+'<small>'+esc(plan.info[0])+'</small>'+plan.sections.map(s=>'<article style="padding:12px"><input aria-label="Título da seção" class=dietTitle style="font-weight:bold" value="'+esc(s.title)+'"><textarea aria-label="Conteúdo da seção" class=dietBody style="width:100%;line-height:1.5;margin-top:6px" rows="'+Math.min(10,s.rows.length+2)+'">'+esc(s.rows.map(r=>r[0]).join('\n'))+'</textarea></article>').join('')+'<button id=pdfSave class=go>'+(append?'Adicionar como novo plano':existing?'Substituir plano':'Confirmar importação')+'</button>')
  $('pdfSave').onclick=()=>{
  if(D!==owner||busy)return
  const titles=document.querySelectorAll('.dietTitle'),bodies=document.querySelectorAll('.dietBody')
  const sections=plan.sections.map((s,i)=>({title:titles[i].value.trim(),rows:bodies[i].value.split('\n').map(v=>v.trim()).filter(Boolean).map(v=>s.rows.find(r=>r[0]===v)||[v,''])}))
  if(sections.some(s=>!s.title))return alert('Confira os títulos das seções.')
- if(existing&&replace&&!confirm('Substituir todo o plano e seus favoritos? O diário e as receitas manuais serão mantidos.'))return
- change(()=>{D.mealPlan=append?{...existing,sections:[...existing.sections,...sections]}:{...plan,sections}})
+ if(replace&&!confirm('Substituir somente “'+dest.name+'” por “'+name+'”?'))return
+ sections.forEach((s,j)=>{s.pdfId=pdfId;s.pdfName=name;if(!j)s.pdfInfo=plan.info})
+ change(()=>applyDiet(replace?target:null,{...plan,sections}))
  }
  }catch(e){if(active()){out.id='pdfError';out.textContent=e.name==='PasswordException'?'Escolha uma cópia sem senha.':e.message?.match(/^(Use um|Divida|Não foi|Todas as)/)?e.message:'Não foi possível ler o PDF. Confira o arquivo e a conexão.'}}
  finally{await worker?.terminate();await task?.destroy()}
