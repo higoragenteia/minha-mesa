@@ -220,6 +220,7 @@ const foodGroups=[
  [/aveia|granola|mingau|neston/,27],[/macarrao|espaguete|lasanha|massa|talharim|nhoque/,28],
  [/milho|soja|castanha|amendo|grao|nozes|semente|farinha|cereal|chia|trigo|quinoa/,35]]
 function foodImage(name){
+ if(/^(?:suco (?:de )?limao\b|limonada\b)/.test(norm(name.trim())))return '<span aria-hidden="true" class="foodpic" style="background-position:20% 100%;filter:hue-rotate(53deg) saturate(.48) brightness(1.18) contrast(.86)"></span>'
  let s=norm(name),k=/desfiad/.test(s)&&/frango|galinha/.test(s)?1:foodGroups.find(([re])=>re.test(s))?.[1]??29
  return '<span aria-hidden="true" class="foodpic" style="background-position:'+k%6*20+'% '+Math.floor(k/6)*20+'%"></span>'
 }
@@ -267,7 +268,7 @@ function favorites(){
 function planBook(){
  const p=D.mealPlan
  if(!p?.sections?.length)return ''
- const row=([s,img])=>img?'<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eedff8">'+foodImage(img)+'<strong>'+esc(s)+'</strong></div>':'<div style="margin:8px 0;line-height:1.5">'+esc(s)+'</div>'
+ const row=([s,img])=>img?'<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eedff8">'+foodImage(img==='suco'&&/limao/.test(norm(s))?s:img)+'<strong>'+esc(s)+'</strong></div>':'<div style="margin:8px 0;line-height:1.5">'+esc(s)+'</div>'
  return '<h1>'+esc(p.info[3])+'</h1><small>'+p.info.slice(0,3).reverse().map(esc).join(' · ')+'</small>'+p.sections.map(({title,rows,pinned},i)=>{
  let html='',sub=false
  for(let r of rows){
