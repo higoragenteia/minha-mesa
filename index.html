@@ -82,17 +82,27 @@ function login(){
 $('rename').disabled=true;$('tableTitle').textContent='Minha Mesa'
 
 $('status').textContent='Acesso individual';$('nav').innerHTML=''
-$('root').innerHTML='<article><div class=cover></div><h1>Seu diário</h1><p>Crie sua conta com e-mail e senha. Após a aprovação do superadministrador, toque em Entrar.</p><form onsubmit="event.preventDefault();auth(false)"><label>E-mail<input type=email id=mail required></label><label>Senha<input type=password id=pw required></label><button class=go>Entrar</button></form>'+btn('Criar conta','auth(true)')+'<p id=msg></p>'+installControl()+'<hr><a href="./local.html?v=water-session1">Experimentar neste aparelho</a><p>Modo local sem sincronização. Os registros ficam neste navegador e não passam para sua conta.</p></article>'}
-async function auth(create){try{if(!$('pw').value)throw Error('Informe sua senha.')
-if(create){
-if(!$('mail').value.trim()||!$('mail').reportValidity())throw Error('Confira o e-mail.')
-$('msg').textContent='Enviando solicitação…'
-let r=await fetch(base+'/functions/v1/mesa-register',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({email:$('mail').value.trim(),password:$('pw').value})})
-if(!r.ok)throw Error(r.status===429?'Muitas tentativas. Tente novamente mais tarde.':'Cadastro não concluído. Confira o e-mail e a senha. Se já criou a conta, toque em Entrar.')
-$('pw').value='';$('msg').textContent='Conta criada. Aguarde a aprovação do superadministrador e depois entre com sua senha.';return}
-let x=await api('/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value})
-if(!x.access_token){$('msg').textContent='Não foi possível entrar.';return}rememberSession(x);await loadDiary()
-}catch(e){token='';$('msg').textContent=e.message}}
+$('root').innerHTML='<article><div class=cover></div><h1>Seu diário</h1><p>Crie sua conta com e-mail ou login e a senha que quiser, mesmo simples, como 12345. Após a aprovação do superadministrador, toque em Entrar.</p><form onsubmit="event.preventDefault();auth(false)"><label>E-mail ou login<input type=text id=mail required autocomplete=username placeholder=seu@email.com-ou-login></label><label>Senha<input type=password id=pw required></label><button class=go>Entrar</button></form>'+btn('Criar conta','auth(true)')+'<p id=msg></p>'+installControl()+'<hr><a href="./local.html?v=water-session1">Experimentar neste aparelho</a><p>Modo local sem sincronização. Os registros ficam neste navegador e não passam para sua conta.</p></article>'}
+const mesaIdentity=v=>{v=v.trim().toLowerCase();return v.includes('@')?v:v.replace(/[^a-z0-9._-]/g,'')+'@minha-mesa.app'};
+const mesaPassword=v=>'Mesa!'+v+'#2026';
+async function auth(create){
+ try{
+  if(!$('pw').value)throw Error('Informe sua senha.');
+  const email=mesaIdentity($('mail').value);
+  if(!$('mail').value.trim()||email.startsWith('@'))throw Error('Confira o e-mail ou login.');
+  if(create){
+   $('msg').textContent='Enviando solicitação…';
+   let r=await fetch(base+'/functions/v1/mesa-register',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({email,password:mesaPassword($('pw').value)})});
+   if(!r.ok)throw Error(r.status===429?'Muitas tentativas. Tente novamente mais tarde.':'Cadastro não concluído. Se já criou a conta, toque em Entrar.');
+   $('pw').value='';$('msg').textContent='Conta criada. Aguarde a aprovação do superadministrador e depois entre com sua senha.';return;
+  }
+  let x;
+  try{x=await api('/auth/v1/token?grant_type=password',{email,password:mesaPassword($('pw').value)})}
+  catch(e){x=await api('/auth/v1/token?grant_type=password',{email,password:$('pw').value})}
+  if(!x.access_token){$('msg').textContent='Não foi possível entrar.';return}
+  rememberSession(x);await loadDiary();
+ }catch(e){token='';$('msg').textContent=e.message}
+}
 async function change(fn){if(busy)return;busy=true;let old=JSON.stringify(D)
 try{fn();if(online){let [r]=await api('/rest/v1/mesa_diary?select=rev'+(rev?'&rev=eq.'+rev:''),{payload:D,rev:rev+1},rev?'PATCH':'POST');if(!r)throw Error('Atualizado em outro dispositivo. Entre novamente.');rev=r.rev}
 else localStorage.setItem(local,JSON.stringify(D));$('pop').close();render()}catch(e){D=JSON.parse(old);alert('Não foi salvo. '+e.message)}finally{busy=false}}
