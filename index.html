@@ -198,6 +198,7 @@ function waterChange(n){change(()=>D.w[day]=Math.max(0,(D.w[day]||0)+n))}
 function remind(){if(timer){clearInterval(timer);timer=null}else timer=setInterval(()=>alert('Pausa para água'),3600000);render()}
 async function access(member_id,grant_access){try{admin=await api('/rest/v1/rpc/mesa_requests',member_id?{member_id,grant_access}:{});render()}catch{alert('Não foi possível atualizar o acesso.')}}
 const foodGroups=[
+ [/^salada|verdura|legumes/,12],[/crepioca|ovos? cozido/,5],[/whey|danone/,26],[/linhaca|cuscuz/,35],
  [/^(suco|refresco|vitamina|refrigerante|bebida|agua|cerveja|vinho|cha )/,31],
  [/^(bolo|torta doce|chocolate|pudim|doce|sorvete|geleia|brigadeiro)/,32],
  [/^(biscoito|bolacha|cookie|alfajor)/,33],[/^pao|torrada|sanduiche/,24],
@@ -241,9 +242,23 @@ function chooseFood(i){
  $('foodquery').value=''
  browseFoods()
 }
+function planBook(){
+ const p=D.mealPlan
+ if(!p?.sections?.length)return ''
+ const row=([s,img])=>img?'<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eedff8">'+foodImage(img)+'<strong>'+esc(s)+'</strong></div>':'<div style="margin:8px 0;line-height:1.5">'+esc(s)+'</div>'
+ return '<h1>'+esc(p.info[3])+'</h1><small>'+p.info.slice(0,3).reverse().map(esc).join(' · ')+'</small>'+p.sections.map(({title,rows})=>{
+ let html='',sub=false
+ for(let r of rows){
+ if(sub&&r[0]==='OU'){html+='</details>';sub=false}
+ if(!sub&&/opções de substituição/i.test(r[0])){html+='<details style="margin-top:12px;background:#f5edff;border-radius:14px;padding:12px"><summary>Opções de substituição</summary>';sub=true}
+ html+=row(r)
+ }
+ return '<article><details '+(title.startsWith('12:00')?'open':'')+'><summary style="font-weight:750;color:#651390;cursor:pointer">'+esc(title)+'</summary>'+html+(sub?'</details>':'')+'</details></article>'
+ }).join('')
+}
 function recipes(){
  let list=(D.recipes||[]).map((r,i)=>({...r,i})).filter(r=>r.date===day).sort((a,b)=>a.time.localeCompare(b.time))
- return '<div class=book><h1>Registro de receitas</h1><section class=dates>'+btn('‹','day=shift(day,-1);render()')+dateField(day,'day=this.value;render()')+btn('›','day=shift(day,1);render()')+'</section><div id=notice role=status></div>'+
+ return '<div class=book>'+planBook()+'<h1>Registro de receitas</h1><section class=dates>'+btn('‹','day=shift(day,-1);render()')+dateField(day,'day=this.value;render()')+btn('›','day=shift(day,1);render()')+'</section><div id=notice role=status></div>'+
  (list.map(r=>'<article><section><time>'+esc(r.time)+'</time><strong>'+esc(r.name)+'</strong>'+btn('✎ Editar','editRecipe('+r.i+')')+'</section>'+
  r.foods.map(f=>'<div class=dish>'+foodImage(f.name)+'<span>'+esc(f.name)+'</span><b>'+esc(f.qty)+' '+esc(f.unit)+'</b></div>').join('')+
  (r.note?'<hr><b>Observações</b><div style="white-space:pre-wrap">'+esc(r.note)+'</div>':'')+'</article>').join('')||'<article><h2>Planeje seu dia</h2>Adicione a primeira refeição e anote o que vai comer em cada horário.</article>')+
